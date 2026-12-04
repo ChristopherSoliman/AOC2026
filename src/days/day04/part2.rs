@@ -1,5 +1,4 @@
 use std::{
-    collections::{HashSet, VecDeque},
     fs::File,
     io::{BufRead, BufReader},
 };
@@ -15,15 +14,6 @@ enum Instruction {
     Wildcard,
 }
 
-const INST_OPTIONS: [Instruction; 6] = [
-    Instruction::Red,
-    Instruction::Orange,
-    Instruction::Yellow,
-    Instruction::Green,
-    Instruction::Blue,
-    Instruction::Violet,
-];
-
 pub fn run() -> usize {
     let f = File::open("inputs/day04.txt").expect("File should be there");
     let buf = BufReader::new(f);
@@ -36,36 +26,39 @@ pub fn run() -> usize {
 }
 
 fn min_instruction(target: &Vec<Instruction>) -> usize {
-    let mut chunk_size = 1;
-    let mut error = false;
-    while chunk_size < target.len() {
-        error = false;
+    'size_loop: for chunk_size in 1..target.len() {
+        // Divide input in chunks starting from 1 up to the length of the line - 1
         let chunks = target.chunks(chunk_size).collect::<Vec<_>>();
-        'chunk_loop: for chunk_i in 0..chunks.len() - 1 {
+        // Iterate over each chunk (except the last since it will already be tested against all
+        // other chunks) and test each element in the chunk with each element in every consecutive
+        // chunk
+        for chunk_i in 0..chunks.len() - 1 {
             for at in 0..chunks[chunk_i].len() {
-                let cmp = chunks[chunk_i][at];
+                let inst = chunks[chunk_i][at];
 
-                if cmp == Instruction::Wildcard {
+                // If the instruction is a wildcard, we can continue since it will match with
+                // whatever instruction is in the consecutive chunks
+                if inst == Instruction::Wildcard {
                     continue;
                 }
 
                 for next_chunk_i in chunk_i..chunks.len() {
-                    if chunks[next_chunk_i].len() > at {
-                        if cmp != chunks[next_chunk_i][at]
-                            && chunks[next_chunk_i][at] != Instruction::Wildcard
-                        {
-                            error = true;
-                            break 'chunk_loop;
+                    let next_chunk = chunks[next_chunk_i];
+                    // Since the last chunk might be a different size, we have to check that the
+                    // current position is less than then length of the chunk we are comparing to
+                    if at < next_chunk.len() {
+                        let cmp = next_chunk[at];
+                        // If the [`cmp`] value is not the same as the [`inst`] value and it is not a
+                        // wildcard, we continue on the [`size_loop`] to increase the chunk_size by 1
+                        if cmp != inst && cmp != Instruction::Wildcard {
+                            continue 'size_loop;
                         }
                     }
                 }
             }
         }
-
-        if !error {
-            return chunk_size;
-        };
-        chunk_size += 1;
+        // The loop has completed without calling 'continue' meaning that the chunk size is valid
+        return chunk_size;
     }
     target.len()
 }
