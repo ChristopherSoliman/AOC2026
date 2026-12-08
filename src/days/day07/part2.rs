@@ -118,7 +118,7 @@ fn gauss_jordan(matrix: &mut Vec<Vec<f64>>, n: usize) -> Vec<Option<usize>> {
         matrix.swap(rank, pivot_row);
 
         for j in 0..pivot.len() {
-            matrix[rank][j] /= pivot[col]
+            matrix[rank][j] /= pivot_val;
         }
 
         for (r_i, row) in matrix.iter_mut().enumerate() {
