@@ -4,8 +4,6 @@ use std::{
     io::{BufRead, BufReader},
 };
 
-use sparse21::Matrix;
-
 type Coord = (i32, i32);
 
 #[derive(Debug)]
