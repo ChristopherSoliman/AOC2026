@@ -5,3 +5,21 @@ version = 4
 [[package]]
 name = "aoc2026"
 version = "0.1.0"
+dependencies = [
+ "sparse21",
+]
+
+[[package]]
+name = "glob"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
+
+[[package]]
+name = "sparse21"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7536aa6ce29c1974413d83dd02e75cf6465f7a68415bf9617d8d2c06203f963"
+dependencies = [
+ "glob",
+]
