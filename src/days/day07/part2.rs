@@ -16,6 +16,7 @@ enum Instruction {
 }
 
 pub fn run() -> String {
+    return String::new();
     let f = File::open("inputs/day07.txt").expect("File should be there");
     //     let test = "A is at 10606,13707
     // B is +17,-161 from A
