@@ -16,21 +16,7 @@ enum Instruction {
 }
 
 pub fn run() -> String {
-    return String::new();
     let f = File::open("inputs/day07.txt").expect("File should be there");
-    //     let test = "A is at 10606,13707
-    // B is +17,-161 from A
-    // C is -91,+60 from D
-    // E is at 10379,13888
-    // G is +0,-0 from H
-    // SHOVEL is between F and C
-    // F is at 9960,13817
-    // D is between E and B";
-
-    //     let test = "A is at 0,0
-    // A is between SHOVEL and X
-    // SHOVEL is 10,10 from X";
-
     let buf = BufReader::new(f);
     let mut locations = HashSet::new();
     let instructions = buf
@@ -66,87 +52,87 @@ pub fn run() -> String {
         .collect::<Vec<_>>();
 
     let size = locations.len();
-    let matrix_size = size * 2;
+    let n = size;
     let locations = locations
         .iter()
         .enumerate()
         .map(|(i, l)| (l, i))
         .collect::<HashMap<_, _>>();
 
-    let mut lhs1 = vec![vec![0_f64; matrix_size]; matrix_size];
-    let mut rhs = vec![0_f64; matrix_size];
-    let mut lhs = Matrix::new();
+    let mut matrix = instructions
+        .iter()
+        .map(|(loc, inst)| {
+            let mut row = vec![0_f64; n + 2];
+            let loc_i = locations[&loc];
+            match inst {
+                Instruction::Between(a, b) => {
+                    let a_i = locations[&a];
+                    let b_i = locations[&b];
 
-    for (row, (loc, inst)) in instructions.iter().enumerate() {
-        let i = locations[&loc];
-        match inst {
-            Instruction::Between(a, b) => {
-                let a_i = locations[&a];
-                let b_i = locations[&b];
+                    row[loc_i] = -2.;
+                    row[a_i] = 1.;
+                    row[b_i] = 1.;
+                }
+                Instruction::At(coord) => {
+                    row[loc_i] = 1.;
 
-                lhs.add_element(row, i, -2.);
-                lhs.add_element(row, a_i, 1.);
-                lhs.add_element(row, b_i, 1.);
+                    row[n] = coord.0 as f64;
+                    row[n + 1] = coord.1 as f64;
+                }
+                Instruction::From(a, offset) => {
+                    let a_i = locations[&a];
 
-                lhs.add_element(row + size, i + size, -2.);
-                lhs.add_element(row + size, a_i + size, 1.);
-                lhs.add_element(row + size, b_i + size, 1.);
+                    row[loc_i] = 1.;
+                    row[a_i] = -1.;
 
-                lhs1[row][i] = -2.;
-                lhs1[row][a_i] = 1.;
-                lhs1[row][b_i] = 1.;
-
-                lhs1[row + size][i + size] = -2.;
-                lhs1[row + size][a_i + size] = 1.;
-                lhs1[row + size][b_i + size] = 1.;
+                    row[n] = offset.0 as f64;
+                    row[n + 1] = offset.1 as f64;
+                }
             }
-            Instruction::At(coord) => {
-                lhs.add_element(row, i, 1.);
-                lhs.add_element(row + size, i + size, 1.);
+            row
+        })
+        .collect::<Vec<_>>();
 
-                lhs1[row][i] = 1.;
-                lhs1[row + size][i + size] = 1.;
+    let x_i = locations[&"X".to_string()];
+    let sol = gauss_jordan(&mut matrix, n);
+    let x_row = sol[x_i].unwrap();
+    let location = (&matrix[x_row][n], &matrix[x_row][n + 1]);
+    format!("{},{}", location.0.round(), location.1.round())
+}
 
-                rhs[row] = coord.0 as f64;
-                rhs[row + size] = coord.1 as f64;
-            }
-            Instruction::From(a, offset) => {
-                let a_i = locations[&a];
-                lhs.add_element(row, i, 1.);
-                lhs.add_element(row, a_i, -1.);
+fn gauss_jordan(matrix: &mut Vec<Vec<f64>>, n: usize) -> Vec<Option<usize>> {
+    let mut pivot_map = vec![None; n];
+    let mut rank = 0;
+    for col in 0..n {
+        let Some(pivot_row) = (rank..matrix.len())
+            .max_by(|&a, &b| matrix[a][col].abs().total_cmp(&matrix[b][col].abs()))
+        else {
+            break;
+        };
 
-                lhs.add_element(row + size, i + size, 1.);
-                lhs.add_element(row + size, a_i + size, -1.);
+        if matrix[pivot_row][col].abs() < 1e-6 {
+            // Singular matrix is allowed since we aren't solving for all locations.
+            continue;
+        }
 
-                lhs1[row][i] = 1.;
-                lhs1[row][a_i] = -1.;
+        let pivot = matrix[pivot_row].clone();
+        let pivot_val = pivot[col];
+        matrix.swap(rank, pivot_row);
 
-                lhs1[row + size][i + size] = 1.;
+        for j in 0..pivot.len() {
+            matrix[rank][j] /= pivot[col]
+        }
 
-                lhs1[row + size][a_i + size] = -1.;
-                rhs[row] = offset.0 as f64;
-                rhs[row + size] = offset.1 as f64;
+        for (r_i, row) in matrix.iter_mut().enumerate() {
+            if r_i != rank && row[col] != 0. {
+                let factor = row[col] / pivot_val;
+                for j in 0..row.len() {
+                    row[j] -= pivot[j] * factor;
+                }
             }
         }
+        pivot_map[col] = Some(rank);
+        rank += 1;
     }
-
-    // dbg!(&locations);
-    // for row in lhs1 {
-    //     for col in row {
-    //         print!("{col}\t");
-    //     }
-    //     println!("");
-    // }
-    // println!("");
-    // for row in &rhs {
-    //     print!("{row} \t");
-    // }
-
-    let sol = lhs.solve(rhs).unwrap();
-    let x_i = locations[&"X".to_string()];
-    // dbg!(&sol);
-
-    // instructions.sort_by(|a, b| a.1.cmp(&b.1));
-
-    format!("{},{}", sol[x_i], sol[x_i + size])
+    pivot_map
 }
