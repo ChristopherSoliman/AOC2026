@@ -1,5 +1,4 @@
 use std::{
-    collections::{HashMap, VecDeque},
     fs::File,
     io::{BufRead, BufReader},
 };
@@ -218,33 +217,13 @@ impl From<&Connection> for char {
 pub fn run() -> usize {
     let f = File::open("inputs/day09.txt").expect("File should be there");
     let buf = BufReader::new(f);
-    let test = "F7F-.....7
-|||F..|L..
-..||FJL-..
-...LJF-..J
-L..7#L..-7
-F..JF-.F7|
-|F7#L..|||
-|||F...JLJ
-||||..---7
-LJLJL----J";
-    //     let test = "F7F7
-    // ..||
-    // ...|
-    // L..J";
-    //     let test = "F-7#F7
-    // L7|FJ|
-    // FJLJFJ
-    // L7F7L7
-    // FJ|L7|
-    // L-J#LJ";
-    let pcb = buf
+    let mut pcb = buf
         .lines()
         .map(|l| l.unwrap())
         .map(|l| l.chars().map(|c| Connection::from(c)).collect::<Vec<_>>())
         .collect::<Vec<_>>();
 
-    let pcb = search(pcb);
+    find_traces(&mut pcb);
 
     pcb.iter()
         .enumerate()
@@ -260,20 +239,13 @@ LJLJL----J";
         .sum()
 }
 
-fn print(pcb: &Vec<Vec<Connection>>) {
-    println!("==================================");
-    for row in pcb {
-        for col in row {
-            print!("{}", Into::<char>::into(col));
-        }
-        println!();
-    }
-    println!("==================================");
-}
-
 fn find_traces(pcb: &mut Vec<Vec<Connection>>) {
     let nrows = pcb.len();
     let ncols = pcb[0].len();
+    pcb[0][0] = Connection::TopLeftCorner;
+    pcb[0][ncols - 1] = Connection::TopRightCorner;
+    pcb[nrows - 1][0] = Connection::BottomLeftCorner;
+    pcb[nrows - 1][ncols - 1] = Connection::BottomRightCorner;
 
     let mut changed = true;
     while changed {
@@ -282,8 +254,9 @@ fn find_traces(pcb: &mut Vec<Vec<Connection>>) {
             for c in 0..ncols {
                 if let Connection::Damaged = pcb[r][c] {
                     let coord = Coord::from(r, c);
-                    if let Some(forced) = forced_connection(&coord, pcb, nrows, ncols) {
-                        pcb[r][c] = forced;
+                    let options = get_options(&coord, pcb);
+                    if options.len() == 1 {
+                        pcb[r][c] = options[0];
                         changed = true;
                     } else {
                         let (open_exits, forced_exits) = get_exits(&coord, &pcb);
@@ -294,22 +267,30 @@ fn find_traces(pcb: &mut Vec<Vec<Connection>>) {
                                     let connection = Connection::from_exits(&forced_exits[0], &dir);
                                     let mut new_pcb = pcb.clone();
                                     new_pcb[r][c] = connection;
-                                    if let None = loop_end(&new_pcb) {
-                                        // the neighbour has a forced connection that causes a loop
+                                    let current = Coord::from(r, c);
+                                    let target = current
+                                        .offset(&dir, new_pcb.len(), new_pcb[0].len())
+                                        .unwrap();
+                                    let target_options = get_options(&target, &new_pcb);
+                                    if target_options.len() == 1 {
+                                        new_pcb[target.row][target.col] = target_options[0];
+                                        let trace_pos = trace(&target, &current, &new_pcb);
+                                        if trace_pos == target {
+                                            None
+                                        } else {
+                                            Some(connection)
+                                        }
+                                    } else if target_options.len() == 0 {
                                         None
                                     } else {
-                                        // the neighbour has a forced connection that doesn't cause a loop
                                         Some(connection)
                                     }
                                 })
                                 .collect::<Vec<_>>();
 
                             if possible_connections.len() == 1 {
-                                // println!("Found Connection");
                                 pcb[r][c] = possible_connections[0];
-                                // dbg!(r, c);
                                 changed = true;
-                                //print(&pcb);
                             }
                         }
                     }
@@ -389,395 +370,48 @@ fn get_exits(coord: &Coord, pcb: &Vec<Vec<Connection>>) -> (Vec<Direction>, Vec<
     (open, forced)
 }
 
-fn forced_connection(
-    coord: &Coord,
-    pcb: &Vec<Vec<Connection>>,
-    nrows: usize,
-    ncols: usize,
-) -> Option<Connection> {
-    if let Some(corner) = corner(coord, &pcb, nrows, ncols) {
-        Some(corner)
-    } else if vertical(coord, &pcb, ncols, nrows) {
-        Some(Connection::Vertical)
-    } else if horizontal(coord, &pcb, ncols, nrows) {
-        Some(Connection::Horizontal)
-    } else {
-        None
-    }
-}
-
-fn test_connection(coord: &Coord, pcb: &Vec<Vec<Connection>>, direction: &Direction) -> bool {
-    let (new_row, new_col) =
-        pcb[coord.row][coord.col].navigate(coord.row as i32, coord.col as i32, direction);
-    if new_row < 0 || new_col < 0 || new_row > pcb.len() as i32 || new_col > pcb[0].len() as i32 {
-        return false;
-    }
-    let neighbour = Coord::from(new_row as usize, new_col as usize);
-    assert_ne!(&neighbour, coord);
-    if let Some(forced) = forced_connection(&neighbour, pcb, pcb.len(), pcb[0].len()) {
-        let mut new_pcb = pcb.clone();
-        new_pcb[neighbour.row][neighbour.col] = forced;
-        if let None = loop_end(&new_pcb) {
-            // the neighbour has a forced connection that causes a loop
-            false
-        } else {
-            // the neighbour has a forced connection that doesn't cause a loop
-            true
-        }
-    } else {
-        // The neighbour doesn't have a forced connection the new connection is valid
-        true
-    }
-}
-
 fn get_options(coord: &Coord, pcb: &Vec<Vec<Connection>>) -> Vec<Connection> {
-    let mut options = vec![];
-    let connect_above = connect_above(coord, pcb);
-    let connect_below = connect_below(coord, pcb, pcb.len());
-    let connect_left = connect_left(coord, pcb);
-    let connect_right = connect_right(coord, pcb, pcb[0].len());
+    let (open_exits, forced_exits) = get_exits(&coord, &pcb);
 
-    if connect_above && connect_below {
-        options.push(Connection::Vertical);
-    }
-    if connect_above && connect_left {
-        options.push(Connection::BottomRightCorner);
-    }
-    if connect_above && connect_right {
-        options.push(Connection::BottomLeftCorner);
-    }
-    if connect_below && connect_left {
-        options.push(Connection::TopRightCorner);
-    }
-    if connect_below && connect_right {
-        options.push(Connection::TopLeftCorner);
-    }
-    if connect_left && connect_right {
-        options.push(Connection::Horizontal);
-    }
-
-    options
-}
-
-fn search(mut pcb: Vec<Vec<Connection>>) -> Vec<Vec<Connection>> {
-    let mut q = VecDeque::new();
-    let nrows = pcb.len();
-    let ncols = pcb[0].len();
-    // let mut unallowed: HashMap<usize, HashMap<Coord, Connection>> = HashMap::new();
-    find_traces(&mut pcb);
-    //print(&pcb);
-    let end = loop_end(&pcb);
-    q.push_back((0, pcb, end));
-    // unallowed.insert(0, HashMap::new());
-    while let Some((run, pcb, prev_end)) = q.pop_back() {
-        dbg!(
-            pcb.iter()
-                .flatten()
-                .filter(|c| **c == Connection::Damaged)
-                .count()
-        );
-        match prev_end {
-            Some((coord, _)) if coord.row == 0 && coord.col == 0 => return pcb.clone(),
-            Some((coord, direction)) => {
-                let options = get_options(&coord, &pcb);
-                // let options = match direction {
-                //     Direction::North => {
-                //         let mut options = vec![];
-                //         if connect_above(&coord, &pcb) {
-                //             options.push(Connection::Vertical);
-                //         }
-                //         if connect_left(&coord, &pcb) {
-                //             options.push(Connection::TopRightCorner);
-                //         }
-                //         if connect_right(&coord, &pcb, ncols) {
-                //             options.push(Connection::TopLeftCorner);
-                //         }
-                //         options
-                //     }
-                //     Direction::East => {
-                //         let mut options = vec![];
-                //         if connect_right(&coord, &pcb, ncols) {
-                //             options.push(Connection::Horizontal);
-                //         }
-                //         if connect_above(&coord, &pcb) {
-                //             options.push(Connection::BottomRightCorner);
-                //         }
-                //         if connect_below(&coord, &pcb, nrows) {
-                //             options.push(Connection::TopRightCorner);
-                //         }
-                //         options
-                //     }
-                //     Direction::South => {
-                //         let mut options = vec![];
-                //         if connect_below(&coord, &pcb, nrows) {
-                //             options.push(Connection::Vertical);
-                //         }
-                //         if connect_left(&coord, &pcb) {
-                //             options.push(Connection::BottomRightCorner);
-                //         }
-                //         if connect_right(&coord, &pcb, ncols) {
-                //             options.push(Connection::BottomLeftCorner);
-                //         }
-                //         options
-                //     }
-                //     Direction::West => {
-                //         let mut options = vec![];
-                //         if connect_left(&coord, &pcb) {
-                //             options.push(Connection::Horizontal);
-                //         }
-                //         if connect_above(&coord, &pcb) {
-                //             options.push(Connection::BottomLeftCorner);
-                //         }
-                //         if connect_below(&coord, &pcb, nrows) {
-                //             options.push(Connection::TopLeftCorner);
-                //         }
-                //         options
-                //     }
-                // };
-
-                for (branch, option) in options.iter().enumerate() {
-                    let mut new_pcb = pcb.clone();
-                    new_pcb[coord.row][coord.col] = *option;
-                    // dbg!(&coord);
-                    // if let Some(invalid) = unallowed[&run].get(&coord)
-                    //     && invalid == option
-                    // {
-                    //     continue;
-                    // }
-                    if test_connection(&coord, &new_pcb, &direction) {
-                        // if coord.row == 2 && coord.col == 1 {
-                        // dbg!(&option);
-                        //print(&new_pcb);
-                        // }
-                        // for i in 0..nrows {
-                        //     for j in 0..ncols {
-                        //         if let Some(conn) = unallowed.get(&Coord::from(i, j)) {
-                        //             if &option == conn {
-                        //                 continue 'outer;
-                        //             }
-                        //         }
-                        //     }
-                        // }
-                        let mut new_pcb = pcb.clone();
-                        new_pcb[coord.row][coord.col] = *option;
-                        find_traces(&mut new_pcb);
-                        if let Some(end) = loop_end(&new_pcb) {
-                            // unallowed.insert(run + branch, unallowed[&run].clone());
-                            q.push_back((run + branch, new_pcb, Some(end)));
-                        }
-                        // } else {
-                        //     unallowed.entry(run).and_modify(|u| {
-                        //         u.insert(coord, *option);
-                        //     });
-                        // }
-                        // } else {
-                        //     unallowed.entry(run).and_modify(|u| {
-                        //         u.insert(coord, *option);
-                        // });
-                    }
+    if forced_exits.len() == 2 {
+        vec![Connection::from_exits(&forced_exits[0], &forced_exits[1])]
+    } else if forced_exits.len() == 1 {
+        return open_exits
+            .iter()
+            .map(|dir| Connection::from_exits(&forced_exits[0], &dir))
+            .collect::<Vec<_>>();
+    } else if forced_exits.len() == 0 {
+        let mut options = vec![];
+        for i in 0..open_exits.len() {
+            for j in 0..open_exits.len() {
+                if i == j {
+                    continue;
+                }
+                let connection = Connection::from_exits(&open_exits[i], &open_exits[j]);
+                if !options.contains(&connection) {
+                    options.push(connection);
                 }
             }
-
-            None => continue,
         }
+        options
+    } else {
+        vec![]
     }
-    panic!("No solution found");
 }
 
-fn loop_end(pcb: &Vec<Vec<Connection>>) -> Option<(Coord, Direction)> {
-    let mut coord = Coord::from(0, 1);
-    let mut prev = Coord::from(0, 0);
-    let mut loop_length = 1;
-    while !(coord.row == 0 && coord.col == 0) {
-        let trace = &pcb[coord.row][coord.col];
-        let direction = Direction::from(&coord, &prev);
-        let (new_row, new_col) = trace.navigate(coord.row as i32, coord.col as i32, &direction);
-        if new_row < 0 || new_col < 0 || new_row > pcb.len() as i32 || new_col > pcb[0].len() as i32
-        {
-            return None;
-        }
-        let new_coord = Coord::from(new_row as usize, new_col as usize);
-        if new_coord == coord {
-            let direction = Direction::from(&coord, &prev);
-            return Some((new_coord, direction));
-        }
-        if new_coord.row > coord.row && !connect_below(&coord, pcb, pcb.len())
-            || new_coord.row < coord.row && !connect_above(&coord, pcb)
-            || new_coord.col > coord.col && !connect_right(&coord, pcb, pcb.len())
-            || new_coord.col < coord.col && !connect_left(&coord, pcb)
-        {
-            return None;
-        }
+fn trace(start: &Coord, prev: &Coord, pcb: &Vec<Vec<Connection>>) -> Coord {
+    let mut coord = *start;
+    let mut prev = *prev;
+    let mut dir = Direction::from(&coord, &prev);
+    while pcb[coord.row][coord.col] != Connection::Damaged {
+        let (new_row, new_col) =
+            pcb[coord.row][coord.col].navigate(coord.row as i32, coord.col as i32, &dir);
         prev = coord;
-        coord = new_coord;
-        loop_length += 1;
+        coord = Coord::from(new_row as usize, new_col as usize);
+        if coord == *start {
+            break;
+        }
+        dir = Direction::from(&coord, &prev);
     }
-    if loop_length
-        == pcb
-            .iter()
-            .flatten()
-            .filter(|c| c != &&Connection::Obstruction)
-            .count()
-    {
-        let direction = Direction::from(&coord, &prev);
-        Some((coord, direction))
-    } else {
-        None
-    }
-}
-
-fn vertical(coord: &Coord, pcb: &Vec<Vec<Connection>>, ncols: usize, nrows: usize) -> bool {
-    connect_above(coord, pcb)
-        && connect_below(coord, pcb, nrows)
-        && pcb[coord.row - 1][coord.col] != Connection::Damaged
-        && pcb[coord.row + 1][coord.col] != Connection::Damaged
-        || (!connect_right(coord, pcb, ncols) && !connect_left(coord, pcb))
-}
-
-fn horizontal(coord: &Coord, pcb: &Vec<Vec<Connection>>, ncols: usize, nrows: usize) -> bool {
-    connect_right(coord, pcb, ncols)
-        && connect_left(coord, pcb)
-        && pcb[coord.row][coord.col - 1] != Connection::Damaged
-        && pcb[coord.row][coord.col + 1] != Connection::Damaged
-        || (!connect_above(coord, pcb) && !connect_below(coord, pcb, nrows))
-}
-
-fn corner(
-    coord: &Coord,
-    pcb: &Vec<Vec<Connection>>,
-    nrows: usize,
-    ncols: usize,
-) -> Option<Connection> {
-    if coord.row == 0 && coord.col == 0 {
-        Some(Connection::TopLeftCorner)
-    } else if coord.row == 0 && coord.col == ncols - 1 {
-        Some(Connection::TopRightCorner)
-    } else if coord.row == nrows - 1 && coord.col == 0 {
-        Some(Connection::BottomLeftCorner)
-    } else if coord.row == nrows - 1 && coord.col == ncols - 1 {
-        Some(Connection::BottomRightCorner)
-    } else {
-        let connect_above = connect_above(coord, &pcb);
-        let connect_below = connect_below(coord, &pcb, nrows);
-        let connect_left = connect_left(coord, &pcb);
-        let connect_right = connect_right(coord, &pcb, ncols);
-
-        if !connect_below && !connect_right && connect_above && connect_left {
-            return Some(Connection::BottomRightCorner);
-        }
-        if !connect_below && !connect_left && connect_above && connect_right {
-            return Some(Connection::BottomLeftCorner);
-        }
-        if !connect_above && !connect_left && connect_below && connect_right {
-            return Some(Connection::TopLeftCorner);
-        }
-        if !connect_above && !connect_right && connect_below && connect_left {
-            return Some(Connection::TopRightCorner);
-        }
-
-        // Bottom Right Corner
-        if connect_above && connect_left {
-            let above = &pcb[coord.row - 1][coord.col];
-            let left = &pcb[coord.row][coord.col - 1];
-            if above != &Connection::Damaged && left != &Connection::Damaged {
-                return Some(Connection::BottomRightCorner);
-            }
-        }
-
-        // Bottom Left Corner
-        if connect_above && connect_right {
-            let above = &pcb[coord.row - 1][coord.col];
-            let right = &pcb[coord.row][coord.col + 1];
-            if above != &Connection::Damaged && right != &Connection::Damaged {
-                return Some(Connection::BottomLeftCorner);
-            }
-        }
-
-        // Top Right Corner
-        if connect_below && connect_left {
-            let below = &pcb[coord.row + 1][coord.col];
-            let left = &pcb[coord.row][coord.col - 1];
-            if below != &Connection::Damaged && left != &Connection::Damaged {
-                return Some(Connection::TopRightCorner);
-            }
-        }
-
-        // Top Left Corner
-        if connect_below && connect_right {
-            let below = &pcb[coord.row + 1][coord.col];
-            let right = &pcb[coord.row][coord.col + 1];
-            if below != &Connection::Damaged && right != &Connection::Damaged {
-                return Some(Connection::TopLeftCorner);
-            }
-        }
-        None
-    }
-}
-
-fn connect_above(coord: &Coord, pcb: &Vec<Vec<Connection>>) -> bool {
-    if coord.row > 0 {
-        let above = &pcb[coord.row - 1][coord.col];
-        return match above {
-            Connection::TopLeftCorner
-            | Connection::TopRightCorner
-            | Connection::Vertical
-            | Connection::Damaged => true,
-            Connection::Obstruction
-            | Connection::Horizontal
-            | Connection::BottomLeftCorner
-            | Connection::BottomRightCorner => false,
-        };
-    }
-    false
-}
-
-fn connect_below(coord: &Coord, pcb: &Vec<Vec<Connection>>, nrows: usize) -> bool {
-    if coord.row < nrows - 1 {
-        let below = &pcb[coord.row + 1][coord.col];
-        return match below {
-            Connection::BottomLeftCorner
-            | Connection::BottomRightCorner
-            | Connection::Vertical
-            | Connection::Damaged => true,
-            Connection::Obstruction
-            | Connection::Horizontal
-            | Connection::TopLeftCorner
-            | Connection::TopRightCorner => false,
-        };
-    }
-    false
-}
-
-fn connect_left(coord: &Coord, pcb: &Vec<Vec<Connection>>) -> bool {
-    if coord.col > 0 {
-        let left = &pcb[coord.row][coord.col - 1];
-        return match left {
-            Connection::Damaged
-            | Connection::TopLeftCorner
-            | Connection::BottomLeftCorner
-            | Connection::Horizontal => true,
-            Connection::Obstruction
-            | Connection::Vertical
-            | Connection::TopRightCorner
-            | Connection::BottomRightCorner => false,
-        };
-    }
-    false
-}
-
-fn connect_right(coord: &Coord, pcb: &Vec<Vec<Connection>>, ncols: usize) -> bool {
-    if coord.col < ncols - 1 {
-        let right = &pcb[coord.row][coord.col + 1];
-        return match right {
-            Connection::Damaged
-            | Connection::TopRightCorner
-            | Connection::BottomRightCorner
-            | Connection::Horizontal => true,
-            Connection::Obstruction
-            | Connection::Vertical
-            | Connection::TopLeftCorner
-            | Connection::BottomLeftCorner => false,
-        };
-    }
-    false
+    return coord;
 }
